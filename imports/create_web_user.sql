@@ -5,13 +5,7 @@ GRANT SELECT,INSERT,UPDATE,DELETE ON lingwhaat.messenger_messages TO '${MYSQL_WE
 GRANT SELECT,INSERT,UPDATE ON lingwhaat.wikipedia_article TO '${MYSQL_WEB_USER}'@'%';
 GRANT SELECT,INSERT,UPDATE ON lingwhaat.wikipedia_pattern_parse_schedule TO '${MYSQL_WEB_USER}'@'%';
 GRANT SELECT,INSERT,UPDATE ON lingwhaat.words_popularity_score_set_offset TO '${MYSQL_WEB_USER}'@'%';
-GRANT SELECT,INSERT,UPDATE ON lingwhaat.wikipedia_pattern_index_offset TO '${MYSQL_WEB_USER}'@'%';
-GRANT SELECT,INSERT,UPDATE ON lingwhaat.manuscript_pattern_match_result TO '${MYSQL_WEB_USER}'@'%';
-GRANT SELECT,INSERT,UPDATE ON lingwhaat.manuscript_pattern_match TO '${MYSQL_WEB_USER}'@'%';
-GRANT SELECT,INSERT,UPDATE ON lingwhaat.manuscript_pattern_match_schedule TO '${MYSQL_WEB_USER}'@'%';
 GRANT SELECT,INSERT,UPDATE ON lingwhaat.word_category TO '${MYSQL_WEB_USER}'@'%';
-GRANT SELECT,INSERT,UPDATE ON lingwhaat.manuscript_alphabet_decode_result TO '${MYSQL_WEB_USER}'@'%';
-GRANT SELECT,INSERT,UPDATE ON lingwhaat.manuscript_character_group TO '${MYSQL_WEB_USER}'@'%';
 -- MySQL word search (replaces the words_index ES index); app:word-search-rebuild deletes and
 -- re-inserts a language at a time.
 GRANT SELECT,INSERT,UPDATE,DELETE ON lingwhaat.word_search TO '${MYSQL_WEB_USER}'@'%';
@@ -64,7 +58,6 @@ GRANT SELECT,INSERT,UPDATE ON lingwhaat.pronunciation_ukrainian_language TO '${M
 GRANT SELECT,INSERT,UPDATE ON lingwhaat.pronunciation_uzbek_language TO '${MYSQL_WEB_USER}'@'%';
 GRANT SELECT,INSERT,UPDATE ON lingwhaat.pronunciation_wolof_language TO '${MYSQL_WEB_USER}'@'%';
 GRANT SELECT,INSERT,UPDATE ON lingwhaat.language_parse_schedule TO '${MYSQL_WEB_USER}'@'%';
-GRANT SELECT,INSERT,UPDATE ON lingwhaat.letter_frequency TO '${MYSQL_WEB_USER}'@'%';
 
 GRANT SELECT,INSERT,UPDATE ON lingwhaat.pronunciation_danish_language TO '${MYSQL_WEB_USER}'@'%';
 GRANT SELECT,INSERT,UPDATE ON lingwhaat.pronunciation_icelandic_language TO '${MYSQL_WEB_USER}'@'%';

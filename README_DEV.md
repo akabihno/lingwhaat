@@ -1,16 +1,19 @@
-# Run locally in Docker against the production RDS (DEV mode)
+# Run locally in Docker with the DEV profile
 
-This starts only the web app (+ a local Redis for locks/cache + the ml-service),
-pointed at the **same RDS** the k3s deployment uses. It deliberately does **not**
-start the scheduler or any messenger workers, so:
+This starts the web app, local Redis for locks/cache, and a one-shot Composer
+container. There is no ML service in the current project. The profile does
+**not** start the scheduler or Messenger workers, so:
 
 - No jobs from `src/Schedule.php` ever run locally.
 - No queue consumers run locally. (Messenger transports are Doctrine-backed and
-  live in the shared RDS `messenger_messages` table, so a local worker would
+  live in the shared MySQL `messenger_messages` table, so a local worker would
   steal/delete rows the k3s workers are processing.)
 
-`.env` already points `DATABASE_URL` at RDS and mounts `ssl-certs/`, so no extra
-config is needed.
+The live deployment uses MySQL 8.4 on the `raspberrypi` node. Configure
+`DATABASE_URL` in your local, untracked `.env` for the database you intend to
+use. If it points at production, the local app and console commands can still
+read or modify production data; use only known-safe, read-only commands unless
+you intentionally mean to operate on production.
 
 ## Prerequisites (macOS)
 The services use `network_mode: host`, which on Docker Desktop for Mac must be
@@ -20,8 +23,8 @@ enabled: Settings → Resources → Network → "Enable host networking".
 ```bash
 docker compose --profile dev up --build -d
 ```
-This starts: `web`, `redis`, `ml`, and a one-shot `composer` (installs deps).
-The app is served by Apache on the host (port 80 / 443).
+This starts `web`, `redis`, and a one-shot `composer` container that runs
+`composer update`. The app is served by Apache on the host (port 80 / 443).
 
 Tail logs / stop:
 ```bash
@@ -29,7 +32,8 @@ docker compose --profile dev logs -f web
 docker compose --profile dev down
 ```
 
-Run a console command in the running web container (safe — no scheduler):
+Run a console command in the running web container (no scheduler or workers are
+started; database effects still depend on `DATABASE_URL`):
 ```bash
 docker compose exec web php bin/console <command>
 ```
@@ -73,7 +77,7 @@ kubectl exec -it -n lingwhaat deploy/web -- php utils/generate_docs.php hebrew t
 Or, for paginated:
 kubectl exec -it -n lingwhaat deploy/web -- php utils/generate_docs_paginated.php vietnamese
 
-# Prepare to run search against Wikipedia canonical patterns with sliding window:
+# Wikipedia and word search data:
 
 Get 100K Wikipedia articles for language:
 INSERT INTO lingwhaat.wikipedia_pattern_parse_schedule SET language_code = 'fi';
@@ -81,19 +85,9 @@ INSERT INTO lingwhaat.wikipedia_pattern_parse_schedule SET language_code = 'fi';
 Set popularity score for language:
 INSERT INTO lingwhaat.words_popularity_score_set_schedule SET language_code = 'fi';
 
-Match manuscripts against the canonical patterns of every language's articles (continuous, batch by batch, in memory):
-kubectl exec -it -n lingwhaat deploy/web -- php bin/console app:wikipedia-pattern-index-dispatch
-
-To re-sweep the whole corpus (e.g. after adding a manuscript), reset the per-language cursors first:
-TRUNCATE lingwhaat.wikipedia_pattern_index_offset;
-
 Rebuild the word search tables (word_search / word_search_token) for all languages, or one with `-l fi`:
 kubectl exec -it -n lingwhaat deploy/web -- su -s /bin/sh www-data -c 'php bin/console app:word-search-rebuild'
 
 
 Also note: for future deployments, if a pod gets scheduled back onto raspberrypi and hits ImagePullBackOff, just delete that pod and the scheduler will place it on another    
   node. You can also add a node preference annotation to the web deployment to avoid raspberrypi for now, if you'd like.
-
-
-Schedule manuscript alphabet decoding:
-kubectl exec -it -n lingwhaat deploy/web -- php bin/console app:manuscript-alphabet-decode --language-code=en --window-size=18

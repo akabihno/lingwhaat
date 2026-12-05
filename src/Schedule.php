@@ -2,11 +2,8 @@
 
 namespace App;
 
-use App\Message\ManuscriptLanguageAtbashScoreDispatchMessage;
-use App\Message\ManuscriptLanguageScoreDispatchMessage;
 use App\Message\ParseWikipediaLanguagesMessage;
 use App\Message\ParseWiktionaryLanguagesMessage;
-use App\Message\WikipediaPatternIndexDispatchMessage;
 use App\Message\WordsPopularityScoreSetDispatchMessage;
 use Symfony\Component\Scheduler\Attribute\AsSchedule;
 use Symfony\Component\Scheduler\RecurringMessage;
@@ -45,27 +42,6 @@ class Schedule implements ScheduleProviderInterface
             RecurringMessage::every('5 minutes', new WordsPopularityScoreSetDispatchMessage())
                 ->withJitter(self::JITTER_SECONDS)
         );
-
-        // Dispatch is deduped per language (see WikipediaPatternIndexDispatchMessageHandler),
-        // so a tick only enqueues languages that aren't already pending/in-flight. 5 minutes
-        // roughly matches a full pass over all languages given current worker throughput.
-        $schedule->add(
-            RecurringMessage::every('5 minutes', new WikipediaPatternIndexDispatchMessage())
-                ->withJitter(self::JITTER_SECONDS)
-        );
-
-        $schedule->add(
-            RecurringMessage::every('5 minutes', new ManuscriptLanguageScoreDispatchMessage())
-                ->withJitter(self::JITTER_SECONDS)
-        );
-
-        $schedule->add(
-            RecurringMessage::every('5 minutes', new ManuscriptLanguageAtbashScoreDispatchMessage())
-                ->withJitter(self::JITTER_SECONDS)
-        );
-
-        // The manuscript pattern search runs inline per corpus batch (scan -> match in memory in
-        // WikipediaPatternIndexLanguageMessageHandler), so there is no separate search sweep.
 
         return $schedule;
     }

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-LingWhaat is a language-detection system for ~59 languages: a **PHP / Symfony 7.4 app** (`src/`, PHP 8.5) — the web API + all the async data pipelines (Wiktionary/Wikipedia parsing, pattern indexing, manuscript decoding, scoring). PSR-4 root `App\` → `src/`. (The Python ML service for IPA transliteration and the LLM-based word categorization and phrase selection were removed on 2026-10-18.)
+LingWhaat is a language-detection system for 76 languages: a **PHP / Symfony 7.4 app** (`src/`, PHP 8.5) — the web API and async Wiktionary/Wikipedia parsing and popularity-scoring pipelines. PSR-4 root `App\` → `src/`. (The Python ML service for IPA transliteration and the LLM-based word categorization and phrase selection were removed on 2026-10-18.)
 
 It runs on a **self-hosted k3s cluster** (namespace `lingwhaat`). See `README.md` for full cluster/registry/ArgoCD setup and `README_DEV.md` for local dev + Psalm.
 
@@ -20,10 +20,10 @@ It runs on a **self-hosted k3s cluster** (namespace `lingwhaat`). See `README.md
 
 This is the core of the codebase and spans many files:
 
-- **One Doctrine-backed Messenger transport per pipeline**, all sharing the single production table `messenger_messages`, distinguished by `queue_name` (transports/routing in `config/packages/messenger.yaml`; DSNs in env). Transports: `async`, `wiktionary_async`, `wikipedia_async`, `wikipedia_pattern_index_async`, `manuscript_language_score_async`, `manuscript_language_atbash_score_async`, `words_popularity_async`, `failed`.
+- **One Doctrine-backed Messenger transport per pipeline**, all sharing the single production table `messenger_messages`, distinguished by `queue_name` (transports/routing in `config/packages/messenger.yaml`; DSNs in env). Transports: `async`, `wiktionary_async`, `wikipedia_async`, `words_popularity_async`, `failed`.
 - **Each transport has its own k8s Deployment** (`k8s/workers.yaml`) running `messenger:consume <transport>`. Several use a wrapper script (`worker-wrapper` ConfigMap) that runs N `messenger:consume` per pod and tears the pod down if any worker dies. Tuning is via env (`WORKER_CONCURRENCY`, `WORKER_MEMORY_LIMIT`, `WORKER_SLEEP`).
 - A **`scheduler` Deployment** consumes `scheduler_default`; `src/Schedule.php` enqueues recurring dispatch messages (mostly every 1–5 min, with jitter). Because transports live in the shared production database, **running local workers/scheduler would steal rows from production** — that is why local dev (below) runs neither.
-- **Dispatch → fan-out pattern**: a `*DispatchMessage` handler selects work and fans out per-item messages onto the same transport. Deduplication of in-flight work is done with cursor/offset tables (e.g. `wikipedia_pattern_index_offset`) and/or Redis locks held for a TTL (see `Manuscript*ScoreDispatchMessageHandler` — the lock is intentionally not released so the next tick doesn't re-fan rows still being processed). Message/handler pairs live in `src/Message/` and `src/MessageHandler/`.
+- **Dispatch → fan-out pattern**: a `*DispatchMessage` handler selects work and fans out per-item messages onto the same transport. Message/handler pairs live in `src/Message/` and `src/MessageHandler/`.
 
 ## Per-language entity model
 
@@ -75,7 +75,3 @@ docker build -f Dockerfile-php -t registry.local:30500/lingwhaat-php:latest .
 docker push registry.local:30500/lingwhaat-php:latest
 kubectl rollout restart -n lingwhaat deployment/<name>   # required — :latest is mutable
 ```
-
-## Pattern-index / manuscript pipeline (domain specifics)
-
-The Wikipedia "canonical pattern" pipeline is the heaviest subsystem (`Service/Search/`, `WikipediaPatternIndex*`). Per language, each batch loads every manuscript window into a `ManuscriptWindowMatcher`, then `WikipediaCorpusScanner` slides a fixed **window size** over the next batch of article text and offers each window's canonical pattern to the matcher; hits (first 5 per manuscript window, in `article_id, local_position` order) are appended to `manuscript_pattern_match_result`. Nothing is stored per batch — this replaced a per-batch Elasticsearch scratch index (index → search → evict). The window size originates from `WikipediaPatternIndexDispatchMessage` (the scheduler constructs it with the default) and flows through the dispatch handler into per-language messages; the cursor records it, so a window-size change restarts the sweep. Kickoff is `app:wikipedia-pattern-index-dispatch`. Manuscript decoding is kicked off via `app:manuscript-alphabet-decode`. `wikipedia_pattern_index_offset` holds the per-language sweep cursor; truncating it restarts the sweep from scratch (needed for a newly added manuscript to be matched against already-swept articles).

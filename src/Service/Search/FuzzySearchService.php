@@ -3,15 +3,13 @@
 namespace App\Service\Search;
 
 use App\Entity\WordSearchTokenEntity;
-use App\Repository\WordSearchRepository;
 
 /**
- * Exact, fuzzy and canonical-pattern word lookups on the word_search tables.
+ * Exact and fuzzy word lookups on the word_search tables.
  */
 class FuzzySearchService
 {
     public function __construct(
-        private readonly WordSearchRepository $wordSearchRepository,
         private readonly MysqlWordLookup $mysqlLookup,
     ) {
     }
@@ -32,13 +30,5 @@ class FuzzySearchService
     public function findClosestMatches(string $input, int $limit = 5, string $languageCode = ''): array
     {
         return $this->mysqlLookup->closestMatches(WordSearchTokenEntity::FIELD_WORD, $input, $limit, $languageCode !== '' ? $languageCode : null);
-    }
-
-    /**
-     * @return array<int, array<string, mixed>>
-     */
-    public function findByPattern(string $pattern, string $languageCode, int $limit = 30): array
-    {
-        return $this->wordSearchRepository->findByPattern($pattern, $languageCode, $limit);
     }
 }
