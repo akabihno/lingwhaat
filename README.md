@@ -81,9 +81,9 @@ curl -sfL https://get.k3s.io | K3S_URL=https://<server-ip>:6443 K3S_TOKEN=<node-
 **Copy kubeconfig to your workstation:**
 ```bash
 scp <server-ip>:/etc/rancher/k3s/k3s.yaml ~/.kube/config
-# Replace 127.0.0.1 with the server Pi's IP
-sudo sed -i 's/127.0.0.1/192.168.0.197/' ~/.kube/config/k3s.yaml
 ```
+Edit `~/.kube/config` and set the cluster's `server` URL to
+`https://<server-ip>:6443` (the current server node is `192.168.0.196`).
 
 ### Configure the local registry on each node
 
@@ -136,21 +136,35 @@ kubectl get pods -n longhorn-system
 
 ## Installation & Setup
 
-### 1. Configure secrets
+### 1. Create the namespace
 
-Edit `k8s/secret.yaml` and fill in real values for all credentials before applying.
+```bash
+kubectl apply -f k8s/namespace.yaml
+```
 
-### 2. Start the registry
+### 2. Provision runtime secrets
+
+The manifests reference a Kubernetes Secret named `lingwhaat-secrets`. Secret
+values are intentionally not stored in this repository; there is no
+`k8s/secret.yaml`. Create or update the Secret from a protected environment file
+kept outside the repository:
+
+```bash
+kubectl create secret generic lingwhaat-secrets -n lingwhaat \
+  --from-env-file=/secure/path/lingwhaat-secrets.env \
+  --dry-run=client -o yaml | kubectl apply -f -
+```
+
+### 3. Start the registry
 
 The registry must be running before you can push images to it:
 
 ```bash
-kubectl apply -f k8s/namespace.yaml
 kubectl apply -f k8s/registry.yaml
 kubectl rollout status -n lingwhaat deployment/registry
 ```
 
-### 3. Build and push images
+### 4. Build and push images
 
 Run on the machine used for building (must have Docker and `registry.local` in `/etc/hosts`):
 
@@ -174,19 +188,27 @@ Then restart Docker and retry:
 sudo systemctl restart docker
 docker push registry.local:30500/lingwhaat-php:latest
 
-### 4. Apply remaining manifests
+### 5. Apply remaining manifests
 
 ```bash
 kubectl apply -f k8s/
 ```
 
-### 5. Run database migrations
+### 6. Run database migrations
 
 ```bash
 kubectl exec -n lingwhaat deploy/web -- php bin/console doctrine:migrations:migrate --no-interaction
 ```
 
 ## Deploying updates
+
+Before deploying the removal of the manuscript pipelines, inspect any queued or
+failed messages from those pipelines. Their message classes and handlers no
+longer exist, so old messages cannot be processed or retried by the new image.
+Deploy the new scheduler and worker code before running migration
+`Version20261205190000`, which irreversibly drops the obsolete manuscript,
+pattern-index offset and letter-frequency tables and their data. Historical Redis
+metrics are not deleted by the migration.
 
 ### 1. Build the image on the k3s node (or locally if node is reachable)
 docker build -f Dockerfile-php -t registry.local:30500/lingwhaat-php:latest .
@@ -210,14 +232,10 @@ pointing at the k3s node, or substitute the node's IP directly (e.g. 192.168.x.x
 
 ## Secrets
 
-### Add a secret
-```bash
-kubectl patch secret lingwhaat-secrets -n lingwhaat --type='merge' -p '{"stringData":{"API_KEY":"xxx"}}'
-```
+To confirm the Secret exists and inspect its key names without printing values:
 
-### List (decode) secrets
 ```bash
-kubectl get secret lingwhaat-secrets -n lingwhaat -o json | python3 -c "import sys,json,base64; d=json.load(sys.stdin)['data']; [print(f'{k}={base64.b64decode(v).decode()}') for k,v in d.items()]"
+kubectl describe secret lingwhaat-secrets -n lingwhaat
 ```
 
 ## Services
@@ -229,7 +247,9 @@ kubectl get secret lingwhaat-secrets -n lingwhaat -o json | python3 -c "import s
 | redis | ClusterIP | 6379 |
 | argocd | NodePort | 30808 |
 
-The database is MySQL 8.4 on the raspberrypi node (compose service `db`), accessed via `DATABASE_URL` in `k8s/secret.yaml`.
+The production database is MySQL 8.4 running on the `raspberrypi` node, outside
+Kubernetes. The app connects through `DATABASE_URL` supplied by the
+`lingwhaat-secrets` Secret; secret values are not checked into this repository.
 
 ## ArgoCD
 
@@ -276,12 +296,19 @@ Open `https://<pi-ip>:8443`, accept the self-signed certificate warning, and pas
 
 ## Troubleshooting
 
-**Redeploy after code changes:**
+**Redeploy after code changes:** the image tag is mutable, so restart the PHP
+deployments after pushing to make their pods pull the new image.
 ```bash
 docker build -t registry.local:30500/lingwhaat-php:latest -f Dockerfile-php .
 docker push registry.local:30500/lingwhaat-php:latest
 kubectl apply -f k8s/configmap.yaml
-kubectl rollout restart -n lingwhaat deployment/web deployment/messenger deployment/messenger-wiktionary deployment/messenger-wikipedia deployment/scheduler
+kubectl rollout restart -n lingwhaat \
+  deployment/web \
+  deployment/scheduler \
+  deployment/messenger \
+  deployment/messenger-wiktionary \
+  deployment/messenger-wikipedia \
+  deployment/messenger-words-popularity
 ```
 
 **Check pod status:**

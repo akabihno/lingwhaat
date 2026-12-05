@@ -24,26 +24,6 @@ class WordSearchRepository extends ServiceEntityRepository
     }
 
     /**
-     * Entries of a language whose canonical pattern equals $pattern, most popular first.
-     *
-     * @return list<array{word: string, ipa: string, languageCode: string, score: int, pattern: string, wordLength: int}>
-     */
-    public function findByPattern(string $pattern, string $languageCode, int $limit): array
-    {
-        $rows = $this->getEntityManager()->getConnection()->fetchAllAssociative(
-            'SELECT word, ipa, language_code, score, pattern, word_length
-             FROM word_search
-             WHERE language_code = :languageCode AND pattern_crc = :crc AND pattern = :pattern
-             ORDER BY score DESC, source_id DESC
-             LIMIT :limit',
-            ['languageCode' => $languageCode, 'crc' => crc32($pattern), 'pattern' => $pattern, 'limit' => $limit],
-            ['limit' => \PDO::PARAM_INT],
-        );
-
-        return array_map(self::toDocument(...), $rows);
-    }
-
-    /**
      * The $limit most popular words of a language, most popular first.
      *
      * @return list<string>
@@ -162,64 +142,6 @@ class WordSearchRepository extends ServiceEntityRepository
         $sql .= ' GROUP BY ws.language_code, ws.source_id ORDER BY ws.score DESC, ws.language_code, ws.source_id DESC LIMIT :limit';
 
         $rows = $this->getEntityManager()->getConnection()->fetchAllAssociative($sql, $params, ['limit' => \PDO::PARAM_INT]);
-
-        return array_map(self::toDocument(...), $rows);
-    }
-
-    /**
-     * Entries matching positional constraints on the lowercased word, as the former Elasticsearch
-     * painless script checked them (params from PatternSearchService::positionParams): optional exact length, minimum length maxPosition, every group of
-     * 0-based positions holding the same character, and fixed characters (first character of each
-     * given string) at 0-based positions. Most popular first; a single-row query (an existence
-     * check) skips the ordering.
-     *
-     * @param array{exactLength: ?int, maxPosition: int, samePositions: list<list<int>>, fixedChars: list<array{pos: int, char: string}>} $params
-     * @param list<string>|null $notLanguageCodes
-     * @return list<array{word: string, ipa: string, languageCode: string, score: int, pattern: string, wordLength: int}>
-     */
-    public function findByPositions(array $params, ?string $languageCode, ?array $notLanguageCodes, int $limit): array
-    {
-        $conditions = [];
-        $values = ['limit' => $limit];
-        $types = ['limit' => \PDO::PARAM_INT];
-        $lower = 'LOWER(ws.word)';
-
-        if ($languageCode !== null) {
-            $conditions[] = 'ws.language_code = :languageCode';
-            $values['languageCode'] = $languageCode;
-        }
-        if (!empty($notLanguageCodes)) {
-            $conditions[] = 'ws.language_code NOT IN (:notLanguageCodes)';
-            $values['notLanguageCodes'] = array_values($notLanguageCodes);
-            $types['notLanguageCodes'] = ArrayParameterType::STRING;
-        }
-        if ($params['exactLength'] !== null) {
-            // word_length (as stored) narrows the scan; lowercasing can only lengthen a word.
-            $conditions[] = "ws.word_length BETWEEN :exactLengthMin AND :exactLength AND CHAR_LENGTH({$lower}) = :exactLength";
-            $values['exactLength'] = $params['exactLength'];
-            $values['exactLengthMin'] = max(0, $params['exactLength'] - 2);
-        }
-        if ($params['maxPosition'] > 0) {
-            $conditions[] = "CHAR_LENGTH({$lower}) >= :maxPosition";
-            $values['maxPosition'] = $params['maxPosition'];
-        }
-        foreach ($params['samePositions'] as $group) {
-            $first = (int) $group[0] + 1;
-            foreach (array_slice($group, 1) as $position) {
-                $conditions[] = sprintf('SUBSTRING(%s, %d, 1) = SUBSTRING(%s, %d, 1)', $lower, $first, $lower, (int) $position + 1);
-            }
-        }
-        foreach ($params['fixedChars'] as $i => $constraint) {
-            $conditions[] = sprintf('SUBSTRING(%s, %d, 1) = :fixedChar%d', $lower, (int) $constraint['pos'] + 1, $i);
-            $values["fixedChar{$i}"] = mb_substr((string) $constraint['char'], 0, 1);
-        }
-
-        $sql = 'SELECT ws.word, ws.ipa, ws.language_code, ws.score, ws.pattern, ws.word_length FROM word_search ws'
-            . ($conditions !== [] ? ' WHERE ' . implode(' AND ', $conditions) : '')
-            . ($limit > 1 ? ' ORDER BY ws.score DESC, ws.language_code, ws.source_id DESC' : '')
-            . ' LIMIT :limit';
-
-        $rows = $this->getEntityManager()->getConnection()->fetchAllAssociative($sql, $values, $types);
 
         return array_map(self::toDocument(...), $rows);
     }
