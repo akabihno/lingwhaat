@@ -25,10 +25,11 @@ class FuzzySearchService
 
     /**
      * Entries containing a token within one edit of $input (first character fixed), optionally in
-     * one language.
+     * one language. $distinct returns the same word, IPA and language once (for listings; language
+     * detection votes once per entry and leaves it off).
      */
-    public function findClosestMatches(string $input, int $limit = 5, string $languageCode = ''): array
+    public function findClosestMatches(string $input, int $limit = 5, string $languageCode = '', bool $distinct = false): array
     {
-        return $this->mysqlLookup->closestMatches(WordSearchTokenEntity::FIELD_WORD, $input, $limit, $languageCode !== '' ? $languageCode : null);
+        return $this->mysqlLookup->closestMatches(WordSearchTokenEntity::FIELD_WORD, $input, $limit, $languageCode !== '' ? $languageCode : null, $distinct);
     }
 }

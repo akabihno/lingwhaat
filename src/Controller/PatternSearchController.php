@@ -21,6 +21,7 @@ class PatternSearchController extends AbstractController
     #[Route('/api/pattern-search', name: 'pattern_search', methods: ['GET'])]
     #[OA\Get(
         path: '/api/pattern-search',
+        description: 'Matches tokens, not whole entries: an entry matches when one of its tokens (lowercased, split at word boundaries as the old Elasticsearch standard analyzer did) fits the pattern, so h?s? also finds "hush-hush" and "Hrsg.". ? is one character, * any run, a backslash escapes the next character. The same word with the same IPA in the same language is listed once, most popular first.',
         summary: 'Search for words matching a pattern with unknown letters',
         tags: ['Pattern Search']
     )]
@@ -62,6 +63,9 @@ class PatternSearchController extends AbstractController
                     new OA\Property(property: 'word', type: 'string', example: 'hose'),
                     new OA\Property(property: 'ipa', type: 'string', example: 'hoʊz'),
                     new OA\Property(property: 'languageCode', type: 'string', example: 'en'),
+                    new OA\Property(property: 'score', description: 'Popularity score of the word', type: 'integer', example: 655),
+                    new OA\Property(property: 'pattern', description: 'Canonical letter pattern (first occurrence order)', type: 'string', example: '0,1,2,3'),
+                    new OA\Property(property: 'wordLength', description: 'Length of the word in characters', type: 'integer', example: 4),
                 ],
                 type: 'object'
             )

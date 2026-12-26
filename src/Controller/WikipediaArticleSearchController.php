@@ -26,9 +26,9 @@ class WikipediaArticleSearchController extends AbstractController
         parameters: [
             new OA\Parameter(
                 name: 'articleId',
-                description: 'Id of the Wikipedia article to search for',
+                description: 'Id of the Wikipedia article to search for (a positive integer)',
                 in: 'query',
-                required: false,
+                required: true,
                 schema: new OA\Schema(type: 'integer', example: 885859)
             )
         ],
@@ -82,22 +82,38 @@ pdeFilmy i seriale w reżyserii Pawła Komorowskiego')
                 )
             ),
             new OA\Response(response: 400, description: 'Bad request — missing or invalid parameters'),
+            new OA\Response(response: 404, description: 'No article with this id'),
             new OA\Response(response: 500, description: 'Internal server error')
         ]
     )]
     public function search(Request $request): JsonResponse
     {
-        $articleId = $request->query->get('articleId');
+        $rawArticleId = $request->query->getString('articleId');
 
-        if (empty($articleId)) {
+        if ($rawArticleId === '') {
             return new JsonResponse(
                 ['error' => 'Missing required parameter: articleId'],
                 Response::HTTP_BAD_REQUEST
             );
         }
 
+        $articleId = filter_var($rawArticleId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($articleId === false) {
+            return new JsonResponse(
+                ['error' => 'articleId must be a positive integer'],
+                Response::HTTP_BAD_REQUEST
+            );
+        }
+
         try {
             $match = $this->wikipediaArticleSearchService->get($articleId);
+            if ($match === null) {
+                return new JsonResponse(
+                    ['error' => sprintf('No article with id %d', $articleId)],
+                    Response::HTTP_NOT_FOUND
+                );
+            }
+
             return $this->json([['text' => $match]], Response::HTTP_OK);
         } catch (\Throwable $e) {
             return new JsonResponse(

@@ -55,7 +55,7 @@ class LanguageWordsController extends AbstractController
                 content: new OA\JsonContent(
                     properties: [
                         new OA\Property(property: 'languageCode', type: 'string', example: 'en'),
-                        new OA\Property(property: 'total', type: 'integer', example: 1000),
+                        new OA\Property(property: 'total', description: 'Number of words in this page (not in the whole language)', type: 'integer', example: 1000),
                         new OA\Property(property: 'offset', type: 'integer', example: 0),
                         new OA\Property(
                             property: 'words',
