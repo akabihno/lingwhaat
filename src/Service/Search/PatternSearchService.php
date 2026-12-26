@@ -100,6 +100,17 @@ class PatternSearchService
     }
 
     /**
+     * Entries of $languageCode with the canonical pattern $pattern (see CanonicalPattern).
+     *
+     * @param list<int> $pattern
+     * @return list<array{word: string, ipa: string, languageCode: string, score: int, pattern: string, wordLength: int}>
+     */
+    public function findByCanonicalPattern(array $pattern, string $languageCode, bool $lettersOnly, int $limit, int $offset): array
+    {
+        return $this->wordSearchRepository->findByCanonicalPattern($languageCode, CanonicalPattern::format($pattern), $lettersOnly, $limit, $offset);
+    }
+
+    /**
      * Wildcard search on word_search_token. Elasticsearch wildcard syntax: '?' is one character,
      * '*' any run, a backslash escapes the next character.
      *

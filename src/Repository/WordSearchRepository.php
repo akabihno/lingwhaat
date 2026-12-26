@@ -152,6 +152,34 @@ class WordSearchRepository extends ServiceEntityRepository
         return array_map(self::toDocument(...), $rows);
     }
 
+    /**
+     * Entries of one language whose canonical pattern (of the lowercased entry, as the indexer
+     * stores it) is $pattern, distinct, most popular first. Looked up through idx_ws_pattern:
+     * pattern_crc narrows to a few rows and the pattern comparison removes CRC collisions.
+     * $lettersOnly keeps entries that are one word of letters (no spaces, hyphens or digits).
+     *
+     * @return list<array{word: string, ipa: string, languageCode: string, score: int, pattern: string, wordLength: int}>
+     */
+    public function findByCanonicalPattern(string $languageCode, string $pattern, bool $lettersOnly, int $limit, int $offset): array
+    {
+        $sql = 'SELECT ' . self::GROUPED_COLUMNS . '
+                FROM word_search ws
+                WHERE ws.language_code = :languageCode AND ws.pattern_crc = :patternCrc AND ws.pattern = :pattern';
+        if ($lettersOnly) {
+            $sql .= " AND ws.word REGEXP '^[[:alpha:]]+$'";
+        }
+        $sql .= ' GROUP BY ' . self::entryGrouping(true)
+            . ' ORDER BY MAX(ws.score) DESC, MAX(ws.source_id) DESC LIMIT :limit OFFSET :offset';
+
+        $rows = $this->getEntityManager()->getConnection()->fetchAllAssociative(
+            $sql,
+            ['languageCode' => $languageCode, 'patternCrc' => crc32($pattern), 'pattern' => $pattern, 'limit' => $limit, 'offset' => $offset],
+            ['limit' => \PDO::PARAM_INT, 'offset' => \PDO::PARAM_INT],
+        );
+
+        return array_map(self::toDocument(...), $rows);
+    }
+
     public function tokenExists(int $field, string $token, string $languageCode): bool
     {
         return $this->getEntityManager()->getConnection()->fetchOne(
