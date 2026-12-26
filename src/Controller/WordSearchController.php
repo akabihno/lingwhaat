@@ -21,7 +21,7 @@ class WordSearchController extends AbstractController
     #[Route('/api/search', name: 'search_word', methods: ['GET'])]
     #[OA\Get(
         path: '/api/search',
-        description: 'Searches for the closest matches to a given word (supports fuzzy matching to handle typos or misspellings).',
+        description: 'Searches for the closest matches to a given word (supports fuzzy matching to handle typos or misspellings). The same word with the same IPA in the same language is listed once.',
         summary: 'Find approximate word matches across languages',
         parameters: [
             new OA\Parameter(
@@ -56,7 +56,10 @@ class WordSearchController extends AbstractController
                         properties: [
                             new OA\Property(property: 'word', description: 'Matched word', type: 'string', example: 'horse'),
                             new OA\Property(property: 'ipa', description: 'IPA pronunciation', type: 'string', example: 'hɔːs'),
-                            new OA\Property(property: 'languageCode', description: 'Language code of the word', type: 'string', example: 'en')
+                            new OA\Property(property: 'languageCode', description: 'Language code of the word', type: 'string', example: 'en'),
+                            new OA\Property(property: 'score', description: 'Popularity score of the word', type: 'integer', example: 17),
+                            new OA\Property(property: 'pattern', description: 'Canonical letter pattern (first occurrence order)', type: 'string', example: '0,1,2,3,4'),
+                            new OA\Property(property: 'wordLength', description: 'Length of the word in characters', type: 'integer', example: 5)
                         ],
                         type: 'object'
                     )
@@ -70,7 +73,8 @@ class WordSearchController extends AbstractController
     {
         $word = $request->query->get('word');
         $limit = $request->query->getInt('limit', 5);
-        $languageCode = $request->query->get('languageCode');
+        // Optional: absent and empty both mean every language.
+        $languageCode = $request->query->getString('languageCode');
 
         if (empty($word)) {
             return new JsonResponse(
@@ -80,7 +84,7 @@ class WordSearchController extends AbstractController
         }
 
         try {
-            $matches = $this->fuzzySearchService->findClosestMatches($word, $limit, $languageCode);
+            $matches = $this->fuzzySearchService->findClosestMatches($word, $limit, $languageCode, distinct: true);
             return $this->json($matches, Response::HTTP_OK);
         } catch (\Throwable $e) {
             return new JsonResponse(

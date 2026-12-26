@@ -38,11 +38,11 @@ class MysqlWordLookup
     /**
      * Entries containing a token within one edit of $input (fuzziness 1, first character fixed,
      * adjacent swaps count as one edit), ranked: exact token first, then an entry that is exactly
-     * the token, then popularity.
+     * the token, then popularity. $distinct: see WordSearchRepository::findRankedEntriesByTokens().
      *
      * @return list<array{word: string, ipa: string, languageCode: string, score: int, pattern: string, wordLength: int}>
      */
-    public function closestMatches(int $field, string $input, int $limit, ?string $languageCode = null): array
+    public function closestMatches(int $field, string $input, int $limit, ?string $languageCode = null, bool $distinct = false): array
     {
         $length = mb_strlen($input);
         if ($length === 0 || $length > 256) {
@@ -52,7 +52,7 @@ class MysqlWordLookup
         $candidates = $this->repository->findBucketTokens($field, mb_substr($input, 0, 1), max(1, $length - 1), $length + 1, $languageCode);
         $tokens = array_values(array_filter($candidates, static fn (string $token): bool => EditDistance::atMostOne($input, $token) !== null));
 
-        return $this->repository->findRankedEntriesByTokens($field, $input, $tokens, $languageCode, $limit);
+        return $this->repository->findRankedEntriesByTokens($field, $input, $tokens, $languageCode, $limit, $distinct);
     }
 
     public function exists(int $field, string $input, string $languageCode): bool

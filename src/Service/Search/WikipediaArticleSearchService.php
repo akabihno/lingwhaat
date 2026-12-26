@@ -10,11 +10,12 @@ class WikipediaArticleSearchService
     {
     }
 
-    public function get(int $articleId): string
+    /**
+     * The article's text, or null when there is no article with that id.
+     */
+    public function get(int $articleId): ?string
     {
-        $article = $this->wikipediaArticleRepository->find($articleId);
-
-        return $article->getText();
+        return $this->wikipediaArticleRepository->find($articleId)?->getText();
     }
 
 }

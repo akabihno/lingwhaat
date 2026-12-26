@@ -84,10 +84,14 @@ class WordSearchRepository extends ServiceEntityRepository
      * Entries containing any of $tokens, each entry once, ranked: contains $exactToken first, then
      * an entry that is exactly one of the tokens (word field only), then score, language, id.
      *
+     * With $distinct, entries that are the same word with the same IPA in the same language (one
+     * per source row, e.g. homographs of different etymology) come back once, at their best
+     * score. Off by default: language detection casts one vote per entry and keeps doing so.
+     *
      * @param list<string> $tokens
      * @return list<array{word: string, ipa: string, languageCode: string, score: int, pattern: string, wordLength: int}>
      */
-    public function findRankedEntriesByTokens(int $field, string $exactToken, array $tokens, ?string $languageCode, int $limit): array
+    public function findRankedEntriesByTokens(int $field, string $exactToken, array $tokens, ?string $languageCode, int $limit, bool $distinct = false): array
     {
         if ($tokens === [] || $limit <= 0) {
             return [];
@@ -100,15 +104,16 @@ class WordSearchRepository extends ServiceEntityRepository
         if ($languageCode !== null) {
             $params['languageCode'] = $languageCode;
         }
+        $groupBy = self::entryGrouping($distinct);
+        $columns = self::GROUPED_COLUMNS;
 
-        // Grouped by word_search's primary key, so its other columns are functionally dependent.
         $rows = $this->getEntityManager()->getConnection()->fetchAllAssociative(
-            "SELECT ws.word, ws.ipa, ws.language_code, ws.score, ws.pattern, ws.word_length
+            "SELECT {$columns}
              FROM word_search_token t
              JOIN word_search ws ON ws.language_code = t.language_code AND ws.source_id = t.source_id
              WHERE t.field = :field AND t.token IN (:tokens){$languageFilter}
-             GROUP BY ws.language_code, ws.source_id
-             ORDER BY MAX(t.token = :exactToken) DESC, {$single}ws.score DESC, ws.language_code, ws.source_id DESC
+             GROUP BY {$groupBy}
+             ORDER BY MAX(t.token = :exactToken) DESC, {$single}MAX(ws.score) DESC, ws.language_code, MAX(ws.source_id) DESC
              LIMIT :limit",
             $params,
             $types,
@@ -119,13 +124,14 @@ class WordSearchRepository extends ServiceEntityRepository
 
     /**
      * Entries with a token matching a SQL LIKE pattern (translated from an Elasticsearch wildcard
-     * by the caller), each entry once, most popular first.
+     * by the caller), most popular first. Distinct entries (see findRankedEntriesByTokens): a
+     * listing for people has no use for the same word, IPA and language twice.
      *
      * @return list<array{word: string, ipa: string, languageCode: string, score: int, pattern: string, wordLength: int}>
      */
     public function findByTokenLike(int $field, string $likePattern, ?int $tokenLength, ?string $languageCode, int $limit): array
     {
-        $sql = 'SELECT ws.word, ws.ipa, ws.language_code, ws.score, ws.pattern, ws.word_length
+        $sql = 'SELECT ' . self::GROUPED_COLUMNS . '
                 FROM word_search_token t
                 JOIN word_search ws ON ws.language_code = t.language_code AND ws.source_id = t.source_id
                 WHERE t.field = :field AND t.token LIKE :likePattern';
@@ -138,8 +144,8 @@ class WordSearchRepository extends ServiceEntityRepository
             $sql .= ' AND t.language_code = :languageCode';
             $params['languageCode'] = $languageCode;
         }
-        // Grouped by word_search's primary key, so its other columns are functionally dependent.
-        $sql .= ' GROUP BY ws.language_code, ws.source_id ORDER BY ws.score DESC, ws.language_code, ws.source_id DESC LIMIT :limit';
+        $sql .= ' GROUP BY ' . self::entryGrouping(true)
+            . ' ORDER BY MAX(ws.score) DESC, ws.language_code, MAX(ws.source_id) DESC LIMIT :limit';
 
         $rows = $this->getEntityManager()->getConnection()->fetchAllAssociative($sql, $params, ['limit' => \PDO::PARAM_INT]);
 
@@ -185,6 +191,25 @@ class WordSearchRepository extends ServiceEntityRepository
             ['languageCode' => $languageCode, 'names' => $names],
             ['names' => ArrayParameterType::STRING],
         );
+    }
+
+    /**
+     * The entry columns of a query grouped by entryGrouping(). Under either grouping word and ipa
+     * are fixed per group (grouped on, or functionally dependent on the primary key); pattern and
+     * word_length are functions of the word, so ANY_VALUE() is exact. MAX(score) is the entry's
+     * own score per source row, and the best one among duplicates.
+     */
+    private const string GROUPED_COLUMNS = 'ws.word, ws.ipa, ws.language_code, MAX(ws.score) AS score,'
+        . ' ANY_VALUE(ws.pattern) AS pattern, ANY_VALUE(ws.word_length) AS word_length';
+
+    /**
+     * One group per source row (word_search's primary key), or with $distinct one per word, IPA and
+     * language. Both columns are utf8mb4_bin, so only byte-identical entries merge ("Hurst" and
+     * "hurst" stay apart).
+     */
+    private static function entryGrouping(bool $distinct): string
+    {
+        return $distinct ? 'ws.language_code, ws.word, ws.ipa' : 'ws.language_code, ws.source_id';
     }
 
     /**
